@@ -42,14 +42,91 @@ ghcr.io/<owner>/claude-code-tailscale:latest
 
 > **One-time:** after the first workflow run, open the repo's **Packages →
 > package settings** and set the package visibility to **Public** so hosts
-> (Unraid, etc.) can `docker pull` it without credentials.
+> can `docker pull` it without credentials.
 
 You can either pull that prebuilt image (Options A/B below) or build locally
 (Options C/D).
 
 ## Deploy
 
-### Option A — Unraid native Docker manager (recommended on Unraid)
+The recommended path is Docker Compose on any Debian (or other Linux) host with
+Docker Engine and the Compose plugin. The image is published to GHCR, so the
+host pulls it rather than building it.
+
+### Option A — Docker Compose on a Debian host (recommended)
+
+```bash
+git clone https://github.com/<owner>/claude-code-tailscale
+cd claude-code-tailscale
+cp .env.example .env                  # then edit .env (optional TS_AUTHKEY)
+docker compose pull                   # fetch ghcr.io/<owner>/claude-code-tailscale:latest
+docker compose up -d
+docker compose logs -f                # watch it join the tailnet
+```
+
+`docker-compose.yml` points at the prebuilt GHCR image
+(`ghcr.io/msfrox/claude-code-tailscale:latest`); change the `image:` line if you
+publish your own fork. The host needs `/dev/net/tun` available (it is on stock
+Debian). If you left `TS_AUTHKEY` blank, the log prints a login URL to authorize
+once. After the first join the identity lives in the `/var/lib/tailscale`
+volume and the key is no longer needed.
+
+To update, pull a newer image and recreate:
+`docker compose pull && docker compose up -d`.
+
+Generate `TS_AUTHKEY` at the Tailscale admin console → **Settings → Keys →
+Generate auth key**. It's only needed for the **first** authenticated start.
+
+### Option B — Portainer **Git stack**
+
+Portainer clones the repo, builds from the `Dockerfile`, and runs the stack.
+
+1. **Stacks → Add stack →** name it `claude-code`.
+2. Build method: **Repository**.
+3. **Repository URL:** `https://github.com/<owner>/claude-code-tailscale`
+4. **Repository reference:** `refs/heads/main`
+5. **Compose path:** `docker-compose.yml`
+6. **Public repo → leave Authentication OFF.** (Only a **private** fork needs a
+   token: toggle Authentication ON, username = your GitHub user, password = a
+   fine-grained PAT with *Contents: Read-only* on that repo.)
+7. **Environment variables:**
+   | Name            | Value                                            | Required |
+   |-----------------|--------------------------------------------------|----------|
+   | `TS_AUTHKEY`    | a Tailscale auth key (see below)                 | first join only |
+   | `TS_HOSTNAME`   | `claude-code`                                    | optional |
+   | `WORKSPACE_PATH`| host path for projects, e.g. `/srv/projects` | optional |
+   | `RC_ENABLE`     | `1` to enable Remote Control (see below)         | optional |
+8. **Deploy the stack.**
+
+### Option C — build locally with Compose
+
+```bash
+cd /path/to/claude-code-tailscale
+cp .env.example .env
+docker compose build
+docker compose up -d
+```
+
+### Option D — plain docker build & run
+
+```bash
+docker build -t claude-code-tailscale:latest .
+docker run -d --name claude-code --hostname claude-code \
+  --restart unless-stopped \
+  --cap-add NET_ADMIN --device /dev/net/tun \
+  -e TS_HOSTNAME=claude-code \
+  -e TS_AUTHKEY=tskey-auth-xxxxx \
+  -v tailscale-state:/var/lib/tailscale \
+  -v node-home:/home/node \
+  -v /path/on/host/projects:/workspace \
+  claude-code-tailscale:latest
+```
+
+### Unraid (no longer tested by the author)
+
+> This template was written for Unraid and worked when last used, but the
+> author now runs the image on Debian with Docker Compose, so these steps are
+> not re-tested against current Unraid releases.
 
 Unraid's Docker manager pulls a prebuilt image from a registry, so use the GHCR
 image above.
@@ -86,61 +163,12 @@ image above.
 > **Updating:** click the container → **Force update** to pull a newer image.
 > Because Node/system packages live in the image, that's how you move versions.
 
-### Option B — Portainer **Git stack**
-
-Portainer clones the repo, builds from the `Dockerfile`, and runs the stack.
-
-1. **Stacks → Add stack →** name it `claude-code`.
-2. Build method: **Repository**.
-3. **Repository URL:** `https://github.com/<owner>/claude-code-tailscale`
-4. **Repository reference:** `refs/heads/main`
-5. **Compose path:** `docker-compose.yml`
-6. **Public repo → leave Authentication OFF.** (Only a **private** fork needs a
-   token: toggle Authentication ON, username = your GitHub user, password = a
-   fine-grained PAT with *Contents: Read-only* on that repo.)
-7. **Environment variables:**
-   | Name            | Value                                            | Required |
-   |-----------------|--------------------------------------------------|----------|
-   | `TS_AUTHKEY`    | a Tailscale auth key (see below)                 | first join only |
-   | `TS_HOSTNAME`   | `claude-code`                                    | optional |
-   | `WORKSPACE_PATH`| host path for projects, e.g. `/mnt/.../Projects` | optional |
-   | `RC_ENABLE`     | `1` to enable Remote Control (see below)         | optional |
-8. **Deploy the stack.**
-
-Generate `TS_AUTHKEY` at the Tailscale admin console → **Settings → Keys →
-Generate auth key**. It's only needed for the **first** authenticated start.
-
-### Option C — host shell (docker compose)
-
-```bash
-cd /path/to/docker/claude-code        # where these files live
-cp .env.example .env                  # then edit .env (optional TS_AUTHKEY)
-docker compose build
-docker compose up -d
-docker compose logs -f                # watch it join the tailnet
-```
-
-### Option D — plain docker build & run
-
-```bash
-docker build -t claude-code-tailscale:latest .
-docker run -d --name claude-code --hostname claude-code \
-  --restart unless-stopped \
-  --cap-add NET_ADMIN --device /dev/net/tun \
-  -e TS_HOSTNAME=claude-code \
-  -e TS_AUTHKEY=tskey-auth-xxxxx \
-  -v tailscale-state:/var/lib/tailscale \
-  -v node-home:/home/node \
-  -v /path/on/host/projects:/workspace \
-  claude-code-tailscale:latest
-```
-
 ## Using host bind mounts instead of named volumes
 
 By default `/home/node` and `/var/lib/tailscale` use named volumes, and
 `/workspace` follows `WORKSPACE_PATH`. To pin any of them to specific host paths
-(e.g. an array/cache path, or to migrate an existing container's data), set
-`TAILSCALE_PATH` and/or `HOME_PATH` in `.env` (or the Portainer/Unraid stack
+(e.g. a dedicated data disk, or to migrate an existing container's data), set
+`TAILSCALE_PATH` and/or `HOME_PATH` in `.env` (or the Portainer stack
 env):
 
 ```
@@ -179,10 +207,10 @@ container is its own tailnet node (via its bundled `tailscaled`), and
 with no SSH keys to manage — the tailnet identity authenticates you. This is the
 slickest option, especially from a phone, and is what this image ships with.
 
-> **One user everywhere.** Tailscale SSH logs you in as `node`, but Unraid's
-> WebUI **Console** runs `docker exec` as `root`. To keep a single user (and a
+> **One user everywhere.** Tailscale SSH logs you in as `node`, but a host
+> console or `docker exec` runs as `root`. To keep a single user (and a
 > single `~/.claude` login), the image drops interactive root shells into `node`
-> automatically, so the Unraid console behaves like SSH. For a genuine root shell
+> automatically, so `docker exec -it claude-code bash` behaves like SSH. For a genuine root shell
 > (maintenance), bypass it with `docker exec -e STAY_ROOT=1 -it claude-code bash`.
 
 If you'd rather **not** run Tailscale inside the container (e.g. your host
@@ -195,7 +223,7 @@ No Tailscale and no SSH server inside the container at all. Reach the host over
 its existing tailnet, then step in:
 
 ```bash
-ssh your-unraid-host          # over the host's Tailscale
+ssh your-docker-host          # over the host's Tailscale
 docker exec -it claude-code bash
 claude
 ```
@@ -231,7 +259,7 @@ Then `ssh -p 2222 node@100.x.y.z`. You manage `authorized_keys` yourself.
 
 Because Tailscale SSH does not expose a normal TCP port, `cloudflared` cannot
 tunnel to it. Give it a real `sshd` port (option B) first, then run `cloudflared`
-**on the host** (Unraid has a plugin/container for it) pointing at that port,
+**on the host** (it runs fine as a container or a system service) pointing at that port,
 behind **Cloudflare Access**:
 
 - Create a Zero Trust **Access application** for the SSH hostname and an Access
@@ -270,8 +298,8 @@ and `setup-token` logins are not eligible), and a Claude Code that talks to
 1. **Log in once.** SSH into the container as `node`, run `claude`, then
    `/login` and complete the claude.ai sign-in. The login is stored in
    `/home/node`, so it persists across restarts.
-2. **Set `RC_ENABLE=1`** on the container (compose/`.env`, Portainer stack env,
-   or an Unraid variable) and restart. Optionally set `RC_NAME` (the title shown
+2. **Set `RC_ENABLE=1`** on the container (compose/`.env`, Portainer stack env)
+   and restart. Optionally set `RC_NAME` (the title shown
    in the app; defaults to `TS_HOSTNAME`), `RC_DIR` (the directory it serves;
    defaults to `/workspace`), and `RC_EXTRA_ARGS` (extra flags appended to the
    `claude remote-control` command — see [Advanced: extra
