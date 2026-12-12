@@ -26,7 +26,13 @@ LABEL net.unraid.docker.shell="bash"
 ENV DEBIAN_FRONTEND=noninteractive
 
 # ---- Base packages + third-party apt repos (Tailscale, GitHub CLI) ----------
+# BUILD_DATE is passed by CI (the date, UTC) and changes the cache key of this
+# layer and every layer after it, so the daily rebuild really re-runs
+# `apt-get install` (Tailscale, gh) and `npm install -g` (Claude Code) instead of
+# being served from the layer cache. Local builds default to "dev".
+ARG BUILD_DATE=dev
 RUN set -eux; \
+    echo "build date: ${BUILD_DATE}"; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         ca-certificates \
