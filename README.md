@@ -33,11 +33,31 @@ would be lost on any recreate. This image bakes them in permanently.
 
 ## The image (GHCR)
 
-A GitHub Actions workflow builds this image and publishes it to the GitHub
-Container Registry on every push to `main`:
+A GitHub Actions workflow (`.github/workflows/docker-publish.yml`) builds this
+image and publishes it to the GitHub Container Registry. It runs:
+
+- whenever `main` is pushed to,
+- on version tags (`v*`),
+- on manual dispatch, and
+- on a daily schedule (06:00 UTC), so the published image is rebuilt every day.
+
+Each build is published with these tags:
+
+| Tag | Meaning |
+| --- | --- |
+| `:latest` | the most recent build of the default branch (push, manual run or daily schedule) |
+| `:<short-sha>` | the commit the image was built from (e.g. `:c920037`) |
+| `:<tag>` | a git tag build, e.g. `:v1.0.0` |
 
 ```
 ghcr.io/<owner>/claude-code-tailscale:latest
+```
+
+To roll back or pin a known-good build, pull a `:<short-sha>` (or version tag)
+instead of `:latest`:
+
+```
+docker pull ghcr.io/<owner>/claude-code-tailscale:<short-sha>
 ```
 
 > **One-time:** after the first workflow run, open the repo's **Packages →
