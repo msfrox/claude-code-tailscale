@@ -17,9 +17,15 @@
 #   RC_DIR         directory Remote Control serves       (default: /workspace)
 #   RC_NAME        session title shown in the app        (default: $TS_HOSTNAME)
 #   RC_EXTRA_ARGS  extra flags appended to `claude remote-control`
+#   TS_SOCKET_TIMEOUT  seconds to wait for tailscaled's socket (default: 60)
+#   TS_STATE_DIR / TS_RUN_DIR  tailscaled state and socket dirs
+#                  (defaults: /var/lib/tailscale, /var/run/tailscale; tests override)
 set -e
 
 TS_HOSTNAME="${TS_HOSTNAME:-claude-code}"
+TS_STATE_DIR="${TS_STATE_DIR:-/var/lib/tailscale}"
+TS_RUN_DIR="${TS_RUN_DIR:-/var/run/tailscale}"
+TS_SOCK="$TS_RUN_DIR/tailscaled.sock"
 
 # --- Optional: Claude Code Remote Control -------------------------------------
 # Runs a persistent `claude remote-control` server as the `node` user so the
@@ -69,19 +75,50 @@ start_remote_control() {
       sleep 15
     done
   ) &
+  RC_SUPERVISOR_PID=$!
   echo "[entrypoint] Claude Code Remote Control enabled (dir=$dir, name=$name, log=$log)"
 }
 
-mkdir -p /var/lib/tailscale /var/run/tailscale
+mkdir -p "$TS_STATE_DIR" "$TS_RUN_DIR"
 
 tailscaled \
-  --state=/var/lib/tailscale/tailscaled.state \
-  --socket=/var/run/tailscale/tailscaled.sock &
+  --state="$TS_STATE_DIR/tailscaled.state" \
+  --socket="$TS_SOCK" &
 TS_PID=$!
 
-# Wait for the daemon's control socket.
-until [ -S /var/run/tailscale/tailscaled.sock ]; do
+# As PID 1 the kernel ignores signals that have no handler, so without this trap
+# `docker stop` would wait out its timeout and SIGKILL everything. On TERM/INT,
+# stop the Remote Control supervisor and tailscaled, then exit.
+RC_SUPERVISOR_PID=""
+shutdown() {
+  trap '' TERM INT
+  echo "[entrypoint] signal received, shutting down" >&2
+  if [ -n "$RC_SUPERVISOR_PID" ]; then
+    pkill -TERM -P "$RC_SUPERVISOR_PID" 2>/dev/null || true
+    kill -TERM "$RC_SUPERVISOR_PID" 2>/dev/null || true
+  fi
+  kill -TERM "$TS_PID" 2>/dev/null || true
+  wait "$TS_PID" 2>/dev/null || true
+  exit 0
+}
+trap shutdown TERM INT
+
+# Wait for the daemon's control socket, but fail fast if tailscaled has died
+# (otherwise this loop spins forever and `restart: unless-stopped` never acts)
+# and give up after TS_SOCKET_TIMEOUT seconds (default 60).
+waited=0
+until [ -S "$TS_SOCK" ]; do
+  if ! kill -0 "$TS_PID" 2>/dev/null; then
+    echo "[entrypoint] tailscaled exited during startup" >&2
+    exit 1
+  fi
+  if [ "$waited" -ge "${TS_SOCKET_TIMEOUT:-60}" ]; then
+    echo "[entrypoint] tailscaled socket did not appear within ${TS_SOCKET_TIMEOUT:-60}s" >&2
+    kill -TERM "$TS_PID" 2>/dev/null || true
+    exit 1
+  fi
   sleep 1
+  waited=$((waited + 1))
 done
 
 # Build `tailscale up` args. --authkey is only added when TS_AUTHKEY is set;
@@ -95,7 +132,7 @@ if [ -n "${TS_EXTRA_ARGS:-}" ]; then
   UP_ARGS+=(${TS_EXTRA_ARGS})
 fi
 
-tailscale --socket=/var/run/tailscale/tailscaled.sock up "${UP_ARGS[@]}"
+tailscale --socket="$TS_SOCK" up "${UP_ARGS[@]}"
 
 # Start Remote Control if requested (independent of Tailscale; it only needs
 # outbound internet, not the tailnet).
@@ -105,4 +142,6 @@ esac
 
 # Hand control to tailscaled; if it exits, the container exits (restart policy
 # in compose brings it back).
+# `wait` returns early when a trapped signal arrives; the handler exits, so
+# reaching the next line means tailscaled itself ended: propagate its status.
 wait "$TS_PID"
