@@ -1,8 +1,8 @@
 # Claude Code + Tailscale — build & run.
 #
-# Usage on the Unraid host (or any Docker host):
-#   cd /path/to/docker/claude-code
-#   docker compose build          # build the image
+# Usage on a Debian (or any Docker) host:
+#   cd /path/to/claude-code-tailscale
+#   docker compose pull           # fetch the prebuilt GHCR image
 #   docker compose up -d          # start it
 #
 # In Portainer: Stacks -> Add stack -> paste this file. Set TS_AUTHKEY (and
@@ -15,7 +15,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: claude-code-tailscale:latest
+    image: ghcr.io/msfrox/claude-code-tailscale:latest
     container_name: claude-code
     hostname: claude-code
     restart: unless-stopped

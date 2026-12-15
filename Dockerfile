@@ -1,4 +1,4 @@
-# Claude Code + Tailscale headless container for Unraid
+# Claude Code + Tailscale headless container (Docker Compose host; Unraid labels kept)
 #
 # Reproduces the running "claude-code" container, but with everything baked in:
 #   - Node 24 LTS (was Node 20 in the old ad-hoc image)
@@ -18,7 +18,7 @@ LABEL org.opencontainers.image.title="claude-code-tailscale" \
       org.opencontainers.image.description="Headless Claude Code CLI reachable over Tailscale SSH" \
       org.opencontainers.image.source="https://github.com/anthropics/claude-code"
 
-# Make Unraid's WebUI "Console" open a *bash* shell (its default is `sh`/dash,
+# Make Unraid's WebUI "Console" (if used) open a *bash* shell (its default is `sh`/dash,
 # which doesn't source /root/.bashrc — so the drop-to-node there never fires
 # under sh). With bash, /root/.bashrc runs and the console lands as node.
 LABEL net.unraid.docker.shell="bash"
