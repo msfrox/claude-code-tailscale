@@ -16,7 +16,7 @@ FROM node:24-bookworm
 
 LABEL org.opencontainers.image.title="claude-code-tailscale" \
       org.opencontainers.image.description="Headless Claude Code CLI reachable over Tailscale SSH" \
-      org.opencontainers.image.source="https://github.com/anthropics/claude-code"
+      org.opencontainers.image.source="https://github.com/msfrox/claude-code-tailscale"
 
 # Make Unraid's WebUI "Console" (if used) open a *bash* shell (its default is `sh`/dash,
 # which doesn't source /root/.bashrc — so the drop-to-node there never fires
