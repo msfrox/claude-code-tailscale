@@ -57,6 +57,11 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # Changes once a day so the apt and npm layers are rebuilt, not cached.
+      - name: Build date (cache-buster)
+        id: date
+        run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       # Build once and load it into the local Docker daemon so it can be run
       # before anything is published. The push step below reuses the layer cache.
       - name: Build image (not pushed)
@@ -67,6 +72,8 @@ jobs:
           load: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BUILD_DATE=${{ steps.date.outputs.d }}
           cache-from: type=gha
           cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max' || '' }}
 
@@ -100,5 +107,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BUILD_DATE=${{ steps.date.outputs.d }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

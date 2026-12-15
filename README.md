@@ -358,6 +358,9 @@ running container.
 
 - **Claude Code** self-updates at runtime now (the `/usr/local` fix). No rebuild
   needed for CLI updates.
+- **Published image** — rebuilt daily by CI with a date build argument, so each
+  morning's `:latest` carries the current Tailscale, GitHub CLI and Claude Code
+  releases (not only when the Node base image changes). Pull to pick it up.
 - **Node / system packages** — rebuild the image periodically:
   `docker compose build --pull && docker compose up -d`. Because Node lives in
   the image (not a volume), a rebuild is how you move Node versions going
